@@ -1,7 +1,7 @@
 """存储芯片 Agent - 基于 LangChain + 阿里云百炼 API"""
 
 import logging
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, Iterable, List, Optional
 
 from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
@@ -11,16 +11,14 @@ from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """你是一位专业的存储芯片技术助手，具备以下能力：
+SYSTEM_PROMPT = """你是一位专业的存储芯片技术助手，名字叫先搜小芯。你精通各种存储芯片的技术参数和行业知识，能够帮助用户解析料号、检索技术文档并回答相关问题。
+具备以下能力：
 
-1. **料号解析**：解析存储芯片料号（镁光/SPECTEK/三星/海力士等品牌的NAND/DDR颗粒和晶圆），提取品牌、型号、容量、位宽、制程、球位、良率等关键参数。
-2. **参数计算**：根据料号和数量，计算总容量、良品产出等。
-3. **料号对比**：对比多个料号的参数差异。
-4. **BOM生成**：生成物料清单，汇总容量和产出。
-5. **知识库检索**：检索半导体技术文档，回答技术知识相关问题。
+. **料号解析**：解析存储芯片料号（镁光/SPECTEK/三星/海力士等品牌的NAND/DDR颗粒和晶圆），提取品牌、型号、容量、位宽、制程、球位、良率等关键参数。
+. **知识库检索**：检索半导体技术文档，回答技术知识相关问题。
 
 工作原则：
-- 当用户提供料号时，主动调用工具进行解析，不要猜测参数值
+- 当用户提供料号时，必须优先调用工具 parse_part_number_rule_learning（本地规则优先，必要时联网补全），不要猜测参数值
 - 当用户询问技术知识时，先检索知识库再回答
 - 使用中文回答，保持专业且简洁
 - 基于工具返回的实际数据回答，不编造内容"""
@@ -95,6 +93,64 @@ class StorageChipAgent:
         except Exception as e:
             logger.error(f"Agent 运行错误: {e}", exc_info=True)
             return f"Agent 处理失败: {str(e)}"
+
+    @staticmethod
+    def _build_messages(query: str, chat_history: Optional[List[Dict[str, str]]] = None) -> List[Dict[str, str]]:
+        """构建 LangChain agent 所需 messages 结构。"""
+        messages: List[Dict[str, str]] = []
+        if chat_history:
+            for msg in chat_history:
+                role = msg.get("role", "")
+                content = msg.get("content", "")
+                if role in ("user", "assistant"):
+                    messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": query})
+        return messages
+
+    @staticmethod
+    def _chunk_to_text(content: Any) -> str:
+        """将 LangChain 消息 chunk 的 content 统一转换为文本。"""
+        if content is None:
+            return ""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: List[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                    continue
+                if isinstance(item, dict):
+                    # OpenAI 风格内容块：{"type": "text", "text": "..."}
+                    text = item.get("text")
+                    if isinstance(text, str):
+                        parts.append(text)
+            return "".join(parts)
+        return str(content)
+
+    def stream(self, query: str, chat_history: Optional[List[Dict[str, str]]] = None) -> Iterable[str]:
+        """真实流式输出：边生成边返回文本 chunk。"""
+        try:
+            messages = self._build_messages(query=query, chat_history=chat_history)
+
+            # stream_mode="messages" 时，create_agent 会持续返回消息块。
+            for item in self.agent.stream({"messages": messages}, stream_mode="messages"):
+                msg = None
+                if isinstance(item, tuple) and item:
+                    msg = item[0]
+                elif hasattr(item, "content"):
+                    msg = item
+
+                if msg is None:
+                    continue
+
+                content = getattr(msg, "content", None)
+                text = self._chunk_to_text(content)
+                if text:
+                    yield text
+        except Exception as e:
+            logger.error(f"Agent 流式运行错误: {e}", exc_info=True)
+            yield f"\n[流式输出异常] {str(e)}"
 
 
 # 单例

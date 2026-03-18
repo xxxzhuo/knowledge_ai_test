@@ -24,16 +24,21 @@ class Settings(BaseSettings):
     dashscope_temperature: float = 0.1
     dashscope_max_tokens: int = 4096
 
-    # Embedding 配置 (本地 sentence-transformers)
+    # OpenAI 兼容层配置
+    openai_compat_enabled: bool = True
+    openai_compat_model_id: str = "先搜小芯"
+    openai_compat_model_name: str = "Knowledge AI Agent"
+
+    # 向量模型配置（本地 sentence-transformers）
     embedding_model: str = "all-MiniLM-L6-v2"
-    embedding_dimension: int = 384  # all-MiniLM-L6-v2 的维度
+    embedding_dimension: int = 384  # all-MiniLM-L6-v2 模型维度
 
     # 阿里云 OSS 向量存储配置
     aliyun_oss_access_key_id: str = ""
     aliyun_oss_access_key_secret: str = ""
-    aliyun_oss_endpoint: str = ""           # e.g. https://oss-cn-shenzhen.aliyuncs.com
-    aliyun_oss_bucket_name: str = ""        # e.g. semiconductor-vectors
-    aliyun_region: str = ""                 # e.g. cn-shenzhen
+    aliyun_oss_endpoint: str = ""           # 示例：https://oss-cn-shenzhen.aliyuncs.com
+    aliyun_oss_bucket_name: str = ""        # 示例：semiconductor-vectors
+    aliyun_region: str = ""                 # 示例：cn-shenzhen
     aliyun_account_id: str = ""             # 阿里云账号 ID
     aliyun_vector_batch_size: int = 500     # 批量写入大小
     aliyun_collection_name: str = "semiconductordocs_lite"

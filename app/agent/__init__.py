@@ -1,4 +1,4 @@
-"""Agent 模块 - LangChain Agent + Skills"""
+"""智能体模块：LangChain 智能体与技能集合。"""
 from app.agent.agent import StorageChipAgent, get_agent
 from app.agent.skills import get_all_tools
 

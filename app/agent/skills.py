@@ -1,4 +1,4 @@
-"""Agent Skills - LangChain @tool 装饰的料号解析技能 + 知识库检索技能"""
+"""智能体技能：基于 LangChain @tool 的料号解析与知识检索。"""
 
 import json
 import logging
@@ -7,11 +7,15 @@ from typing import Any, Dict, List, Tuple
 
 from langchain_core.tools import tool
 
+from app.agent.rule_learning import RuleLearningService
+from app.agent.rule_learning.web_enricher import WebEnricher
 from app.agent.part_number_parser import PartNumberParser
 
 logger = logging.getLogger(__name__)
 
 _parser = PartNumberParser()
+_rule_learning_service = RuleLearningService()
+_web_enricher = WebEnricher()
 
 
 # ====================================================================
@@ -186,7 +190,7 @@ def _format_part_table(result: dict) -> str:
 
 
 # ====================================================================
-# Agent Skills (LangChain Tools)
+# 智能体技能（LangChain 工具）
 # ====================================================================
 
 @tool
@@ -308,12 +312,56 @@ def search_knowledge_base(query: str) -> str:
         return f"知识库检索失败：{str(e)}"
 
 
+@tool
+def search_web_for_part_number(part_number: str, brand_hint: str = "") -> str:
+    """联网搜索料号相关网页、字段线索和图片候选。
+    输入：part_number（必填），brand_hint（可选）。"""
+    try:
+        result = _web_enricher.enrich(
+            part_number=part_number.strip().upper(),
+            brand_hint=brand_hint.strip() or None,
+        )
+        return json.dumps(
+            {
+                "part_number": part_number.strip().upper(),
+                "brand_hint": brand_hint.strip(),
+                "fields": result.get("fields", {}),
+                "field_sources": result.get("field_sources", {}),
+                "pages": result.get("pages", []),
+                "images": result.get("images", []),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    except Exception as e:
+        logger.error(f"联网搜索失败: {e}", exc_info=True)
+        return f"联网搜索失败：{str(e)}"
+
+
+@tool
+def parse_part_number_rule_learning(
+    part_number: str,
+    brand_hint: str = "",
+    enable_web_enrich: bool = True,
+) -> str:
+    """基于规则学习系统解析料号：本地规则优先，缺失字段可联网补全。
+    输入：part_number（必填），brand_hint（可选），enable_web_enrich（默认 true）。"""
+    try:
+        result = _rule_learning_service.parse_local(
+            part_number=part_number,
+            brand_hint=brand_hint or None,
+            enable_web_enrich=enable_web_enrich,
+        )
+        return json.dumps(result.model_dump(mode="json"), ensure_ascii=False, indent=2)
+    except Exception as e:
+        logger.error(f"规则学习解析失败: {e}", exc_info=True)
+        return f"规则学习解析失败：{str(e)}"
+
+
 def get_all_tools():
     """返回所有 Agent Skills（LangChain Tool 列表）"""
     return [
-        query_part_number,
-        calculate_chip_parameters,
-        compare_part_numbers,
-        generate_bom,
+        search_web_for_part_number,
         search_knowledge_base,
+        parse_part_number_rule_learning,
     ]

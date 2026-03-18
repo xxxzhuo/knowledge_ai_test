@@ -3,11 +3,13 @@
 import logging
 import time
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
-from app.api import chat, documents
+from app.api import chat, documents, rules, uploads
+from app.openai_compat import router as openai_compat_router
 
 settings = get_settings()
 
@@ -42,7 +44,7 @@ def create_app() -> FastAPI:
         @application.middleware("http")
         async def api_key_middleware(request: Request, call_next):
             """外网鉴权：请求头必须携带 X-API-Key"""
-            skip_paths = {"/health", "/docs", "/openapi.json", "/redoc"}
+            skip_paths = {"/health", "/docs", "/openapi.json", "/redoc", "/v1/models", "/v1/chat/completions"}
             if request.url.path in skip_paths:
                 return await call_next(request)
             key = request.headers.get("X-API-Key", "")
@@ -85,6 +87,10 @@ def create_app() -> FastAPI:
     # ── 核心业务路由 ─────────────────────────────────────────────────
     application.include_router(chat.router, prefix="/api/v1", tags=["Chat"])
     application.include_router(documents.router, prefix="/api/v1", tags=["Documents"])
+    application.include_router(rules.router, prefix="/api/v1", tags=["Rules"])
+    application.include_router(uploads.router, prefix="/api/v1", tags=["Uploads"])
+    if settings.openai_compat_enabled:
+        application.include_router(openai_compat_router, prefix="/v1", tags=["OpenAI-Compatible"])
 
     @application.get("/health")
     async def health_check():
@@ -97,6 +103,26 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=500,
             content={"error": "内部服务器错误", "detail": str(exc)}
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/v1/"):
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "message": "Invalid request payload",
+                        "type": "invalid_request_error",
+                        "param": None,
+                        "code": "invalid_request",
+                        "details": exc.errors(),
+                    }
+                },
+            )
+        return JSONResponse(
+            status_code=422,
+            content={"detail": exc.errors()},
         )
 
     logger.info(f"FastAPI 应用已创建: {settings.api_title} v{settings.api_version}")

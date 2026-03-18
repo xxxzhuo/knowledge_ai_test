@@ -3,7 +3,7 @@
 import os
 import shutil
 import logging
-from typing import Optional
+from typing import Optional, Union
 
 from fastapi import APIRouter, UploadFile, File, Form
 from fastapi.responses import JSONResponse
@@ -33,21 +33,7 @@ def _err(code: int, msg: str, filename: str = "") -> JSONResponse:
     )
 
 
-@router.post("/documents/upload", response_model=UploadResponse)
-async def upload_document(
-    file: UploadFile = File(...),
-    category: Optional[str] = Form(None),
-):
-    """
-    上传文档 → 分块 → 本地 Embedding → 存入阿里云向量库
-
-    支持格式: PDF, TXT, CSV, Markdown
-
-    响应体 code 说明:
-      200 - 上传成功
-      400 - 文件类型不支持 / 内容为空
-      500 - 保存失败 / 向量化失败
-    """
+async def handle_document_upload(file: UploadFile, category: Optional[str] = None) -> Union[UploadResponse, JSONResponse]:
     settings = get_settings()
 
     # 检查文件类型
@@ -98,6 +84,24 @@ async def upload_document(
     except Exception as e:
         logger.error(f"文档处理失败: {str(e)}", exc_info=True)
         return _err(500, f"文档处理失败: {str(e)}", file.filename)
+
+
+@router.post("/documents/upload", response_model=UploadResponse)
+async def upload_document(
+    file: UploadFile = File(...),
+    category: Optional[str] = Form(None),
+):
+    """
+    上传文档 → 分块 → 本地 Embedding → 存入阿里云向量库
+
+    支持格式: PDF, TXT, CSV, Markdown
+
+    响应体 code 说明:
+      200 - 上传成功
+      400 - 文件类型不支持 / 内容为空
+      500 - 保存失败 / 向量化失败
+    """
+    return await handle_document_upload(file=file, category=category)
 
 
 @router.post("/documents/index-directory")
